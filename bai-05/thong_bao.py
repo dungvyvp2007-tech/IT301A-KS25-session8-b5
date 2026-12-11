@@ -1,157 +1,130 @@
-"""Module nghiệp vụ cho Tiki Order Notices CLI."""
+"""Nghiệp vụ bảng thông báo đơn hàng của ứng dụng Tiki.
 
-from __future__ import annotations
-
-import time
-from typing import Callable
+Thông báo mới nhất đứng đầu. Bảng thông báo là danh sách liên kết đơn có head và size. Không dùng list Python để lưu bảng.
+Các hàm đo so sánh với list Python bằng timeit.
+"""
+import timeit
 
 
 class Node:
-    """Nút trong danh sách liên kết đơn lưu một thông báo."""
-
-    def __init__(self, message: str, next_node: Node | None = None) -> None:
-        self.message = message
-        self.next = next_node
-
-
-def parse_count(raw_value: str) -> int | None:
-    """Chuyển chuỗi đầu vào thành số nguyên dương; trả về None nếu không hợp lệ."""
-    cleaned = raw_value.strip()
-    if not cleaned:
-        return None
-    try:
-        value = int(cleaned)
-    except ValueError:
-        return None
-    if value <= 0:
-        return None
-    return value
+    def __init__(self, value, next=None):
+        self.value = value
+        self.next = next
 
 
 class NoticeFeed:
-    """Danh sách thông báo đơn hàng cài đặt bằng danh sách liên kết đơn."""
+    """Danh sách liên kết đơn có head và size."""
 
-    def __init__(self) -> None:
-        self.head: Node | None = None
-        self.size: int = 0
+    def __init__(self):
+        self.head = None
+        self.size = 0
 
-    def add_first(self, message: str) -> None:
-        """Thêm thông báo mới vào đầu danh sách trong O(1), không duyệt danh sách."""
-        new_node = Node(message, self.head)
-        self.head = new_node
+    def add_first(self, value):
+        """Thêm value trước head, tăng size."""
+        self.head = Node(value, self.head)
         self.size += 1
 
-    def latest(self, k: int) -> list[str]:
-        """Trả về tối đa k thông báo mới nhất (từ head đi tới)."""
-        if k <= 0 or self.head is None or self.size == 0:
-            return []
-        limit = min(k, self.size)
-        result: list[str] = []
-        current: Node | None = self.head
-        count = 0
-        while current is not None and count < limit:
-            result.append(current.message)
+    def get(self, index):
+        """Giá trị ở chỉ số index (0 là head); ngoài 0..size-1 báo IndexError("Chỉ số ngoài phạm vi")."""
+        if index < 0 or index >= self.size:
+            raise IndexError("Chỉ số ngoài phạm vi")
+        current = self.head
+        for _ in range(index):
             current = current.next
-            count += 1
-        return result
-
-    def get_at(self, index_1_based: int) -> str | None:
-        """Lấy thông báo tại vị trí thứ i (1 là mới nhất ở head, size là cũ nhất)."""
-        if index_1_based < 1 or index_1_based > self.size or self.head is None:
-            return None
-        current: Node | None = self.head
-        steps_needed = index_1_based - 1
-        for _ in range(steps_needed):
-            if current is None:
-                return None
-            current = current.next
-        return current.message if current is not None else None
+        return current.value
 
 
-def make_feed() -> NoticeFeed:
-    """Tạo bảng thông báo mẫu gồm 5 thông báo (mới nhất đứng đầu)."""
+def make_feed():
+    """Có sẵn. Bảng mẫu: thêm lần lượt 5 thông báo, thông báo thêm sau cùng đứng đầu."""
     feed = NoticeFeed()
-    # Thêm từ cũ nhất (5) đến mới nhất (1) để head là thông báo thứ 1
-    initial_oldest_to_newest = [
-        "TK1001 đã xác nhận",
-        "TK1001 đang giao",
-        "TK1002 đã xác nhận",
-        "TK1001 đã giao",
-        "TK1003 đã xác nhận",
-    ]
-    for msg in initial_oldest_to_newest:
-        feed.add_first(msg)
+    for text in ["TK1001 đã xác nhận", "TK1001 đang giao", "TK1002 đã xác nhận", "TK1001 đã giao", "TK1003 đã xác nhận"]:
+        feed.add_first(text)
     return feed
 
 
-def is_valid_notice_text(text: str) -> bool:
-    """Kiểm tra nội dung thông báo có độ dài hợp lệ từ 1 đến 60 ký tự."""
-    return 1 <= len(text) <= 60
+def push(feed, text):
+    """Thêm thông báo mới (bỏ khoảng trắng hai đầu, 1 đến 60 ký tự, sai báo ValueError("Thông báo phải có từ 1 đến 60 ký tự")).
+    Trả về nội dung đã thêm."""
+    cleaned = text.strip()
+    if not (1 <= len(cleaned) <= 60):
+        raise ValueError("Thông báo phải có từ 1 đến 60 ký tự")
+    feed.add_first(cleaned)
+    return cleaned
 
 
-def _build_linked_list_n(n: int) -> NoticeFeed:
-    """Dựng sẵn NoticeFeed gồm n phần tử (ngoài phần đo thời gian đọc)."""
-    feed = NoticeFeed()
-    for i in range(n):
-        feed.add_first(f"TB-{i}")
-    return feed
+def parse_count(text, low, high, message):
+    """Có sẵn. Số nguyên trong [low, high], sai báo ValueError(message)."""
+    text = text.strip()
+    if not text.isdigit() or not low <= int(text) <= high:
+        raise ValueError(message)
+    return int(text)
 
 
-def _measure_elapsed_ms(fn: Callable[[], None]) -> float:
-    """Đo thời gian thực thi của hàm fn theo đơn vị mili-giây (ms)."""
-    start = time.perf_counter()
-    fn()
-    end = time.perf_counter()
-    return (end - start) * 1000.0
+def latest(feed, k_text):
+    """k thông báo mới nhất (k là số nguyên dương; k lớn hơn size thì lấy tất cả) dưới dạng list, duyệt một lần từ head.
+    k sai báo ValueError("Số thông báo phải là số nguyên dương")."""
+    k_clean = k_text.strip()
+    upper = max(1, int(k_clean)) if k_clean.isdigit() else 1
+    k = parse_count(k_text, 1, upper, "Số thông báo phải là số nguyên dương")
+
+    result = []
+    current = feed.head
+    count = 0
+    while current is not None and count < k:
+        result.append(current.value)
+        current = current.next
+        count += 1
+    return result
 
 
-def benchmark_prepend(sizes: tuple[int, ...] = (10000, 20000, 40000)) -> list[tuple[int, float, float]]:
-    """Đo thời gian thêm n phần tử vào đầu trên list và danh sách liên kết đơn."""
-    rows: list[tuple[int, float, float]] = []
+def notice_at(feed, i_text):
+    """Thông báo thứ i (đếm từ 1, mới nhất là 1); ngoài 1..size báo ValueError("Thứ tự phải từ 1 đến <size>")."""
+    idx = parse_count(i_text, 1, feed.size, f"Thứ tự phải từ 1 đến {feed.size}")
+    return feed.get(idx - 1)
+
+
+def bench_front(sizes, number=1):
+    """Với từng n: thời gian (ms) thêm n thông báo vào đầu một list rỗng bằng insert(0, ...) và vào một NoticeFeed rỗng.
+    Trả về list bộ (n, ms list, ms danh sách liên kết)."""
+    results = []
     for n in sizes:
-        py_list: list[str] = []
-
-        def run_list_prepend() -> None:
+        def insert_list():
+            items = []
             for i in range(n):
-                py_list.insert(0, f"TB-{i}")
+                items.insert(0, f"TB{i}")
 
+        def insert_linked():
+            feed = NoticeFeed()
+            for i in range(n):
+                feed.add_first(f"TB{i}")
+
+        list_ms = timeit.timeit(insert_list, number=number) * 1000 / number
+        linked_ms = timeit.timeit(insert_linked, number=number) * 1000 / number
+        results.append((n, list_ms, linked_ms))
+    return results
+
+
+def bench_index(sizes, probes=200, number=1):
+    """Với từng n: dựng list và NoticeFeed n phần tử (không tính giờ), rồi đo (ms) đọc probes vị trí rải đều 0..n-1
+    bằng items[i] và bằng feed.get(i). Trả về list bộ (n, ms list, ms danh sách liên kết)."""
+    results = []
+    for n in sizes:
+        items = [f"TB{i}" for i in range(n)]
         feed = NoticeFeed()
+        for i in range(n - 1, -1, -1):
+            feed.add_first(f"TB{i}")
 
-        def run_ll_prepend() -> None:
-            for i in range(n):
-                feed.add_first(f"TB-{i}")
+        positions = [(k * n) // probes for k in range(probes)]
 
-        list_ms = _measure_elapsed_ms(run_list_prepend)
-        ll_ms = _measure_elapsed_ms(run_ll_prepend)
-        rows.append((n, list_ms, ll_ms))
-    return rows
+        def read_list():
+            for pos in positions:
+                _ = items[pos]
 
+        def read_linked():
+            for pos in positions:
+                _ = feed.get(pos)
 
-def benchmark_read_evenly_spaced(
-    sizes: tuple[int, ...] = (2000, 4000, 8000),
-    sample_count: int = 200,
-) -> list[tuple[int, float, float]]:
-    """Đo thời gian đọc sample_count vị trí rải đều; dựng dữ liệu trước khi bấm giờ."""
-    rows: list[tuple[int, float, float]] = []
-    for n in sizes:
-        # Dựng dữ liệu sẵn ngoài vùng tính giờ (Bẫy 3)
-        py_list = [f"TB-{i}" for i in range(n)]
-        feed = _build_linked_list_n(n)
-
-        # Các vị trí 1-based rải đều trong 1..n
-        positions_1_based = [
-            min(n, max(1, (j * n) // sample_count + 1)) for j in range(sample_count)
-        ]
-
-        def run_list_read() -> None:
-            for pos in positions_1_based:
-                _ = py_list[pos - 1]
-
-        def run_ll_read() -> None:
-            for pos in positions_1_based:
-                _ = feed.get_at(pos)
-
-        list_ms = _measure_elapsed_ms(run_list_read)
-        ll_ms = _measure_elapsed_ms(run_ll_read)
-        rows.append((n, list_ms, ll_ms))
-    return rows
+        list_ms = timeit.timeit(read_list, number=number) * 1000 / number
+        linked_ms = timeit.timeit(read_linked, number=number) * 1000 / number
+        results.append((n, list_ms, linked_ms))
+    return results
